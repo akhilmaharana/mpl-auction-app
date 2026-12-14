@@ -1,5 +1,5 @@
 process.env.NODE_ENV = 'test';
-process.env.PAYMENT_MODE = 'free';
+process.env.PAYMENT_MODE = 'bypass';
 process.env.DB_FILE = ':memory:';
 process.env.MONGODB_URI = '';
 process.env.ADMIN_USERNAME = 'admin';
@@ -35,26 +35,27 @@ const app = require('./index');
 
   let response = await call('GET', '/api/config');
   assert.equal(response.status, 200);
-  assert.equal(response.json.paymentMode, 'free');
+  assert.equal(response.json.paymentMode, 'bypass');
   assert.equal(response.json.mockPayments, false);
-  assert.deepEqual(response.json.fees, { player: 0, team: 0 });
+  assert.deepEqual(response.json.fees, { player: 100, team: 5000 });
 
   const player = {
     type: 'player',
-    name: 'Free Player',
-    email: 'free@example.com',
+    name: 'Bypass Player',
+    email: 'bypass@example.com',
     phone: '9876543210',
     role: 'Batter',
     battingStyle: 'Right-hand',
     age: 25,
-    username: 'free_player',
+    username: 'bypass_player',
     password: 'player-pass-123',
   };
   response = await call('POST', '/api/registrations', player);
   assert.equal(response.status, 201);
-  assert.equal(response.json.paymentMode, 'free');
+  assert.equal(response.json.paymentMode, 'bypass');
   assert.equal('order' in response.json, false);
   const memberToken = response.json.token;
+  const playerRegistrationId = response.json.registrationId;
 
   response = await call('POST', '/api/dev/mock-pay', { orderId: 'anything' });
   assert.equal(response.status, 404);
@@ -68,28 +69,49 @@ const app = require('./index');
   response = await call('GET', '/api/account/registrations', null, memberToken);
   assert.equal(response.status, 200);
   assert.equal(response.json.length, 1);
-  assert.equal(response.json[0].status, 'free');
-  assert.equal(response.json[0].amountInr, 0);
+  assert.equal(response.json[0].id, playerRegistrationId);
+  assert.equal(response.json[0].status, 'created');
+  assert.equal(response.json[0].amountInr, 100);
 
   response = await call('POST', '/api/registrations', player);
   assert.equal(response.status, 409);
+
+  response = await call('POST', '/api/registrations', {
+    type: 'team',
+    name: 'Team Owner',
+    email: 'owner@example.com',
+    phone: '9123456780',
+    teamName: 'Bypass Team',
+    username: 'bypass_team',
+    password: 'team-pass-123',
+  });
+  assert.equal(response.status, 201);
+  assert.equal(response.json.paymentMode, 'bypass');
+  const teamToken = response.json.token;
+  response = await call('GET', '/api/account/registrations', null, teamToken);
+  assert.equal(response.status, 200);
+  assert.equal(response.json.length, 1);
+  assert.equal(response.json[0].status, 'created');
+  assert.equal(response.json[0].amountInr, 5000);
 
   response = await call('POST', '/api/admin/login', { username: 'admin', password: 'test-pass-123' });
   assert.equal(response.status, 200);
   const adminToken = response.json.token;
   response = await call('GET', '/api/admin/stats', null, adminToken);
-  assert.equal(response.json.players, 1);
+  assert.equal(response.json.players, 0);
+  assert.equal(response.json.teams, 0);
+  assert.equal(response.json.pending, 2);
   assert.equal(response.json.collectedInr, 0);
-  response = await call('GET', '/api/admin/registrations?status=free', null, adminToken);
-  assert.equal(response.json.length, 1);
+  response = await call('GET', '/api/admin/registrations?status=created', null, adminToken);
+  assert.equal(response.json.length, 2);
   response = await call('GET', '/api/admin/registrations.csv', null, adminToken);
   assert.equal(response.status, 200);
-  assert.match(response.json, /Free Player/);
-  assert.match(response.json, /free/);
+  assert.match(response.json, /Bypass Player/);
+  assert.match(response.json, /created/);
 
   server.close();
   await closeDatabase();
-  console.log('All free-registration API tests passed');
+  console.log('All payment-bypass API tests passed');
 })().catch(async (error) => {
   console.error(error);
   try { await closeDatabase(); } catch {}

@@ -136,6 +136,10 @@ function findCompletedRegistration(phone, type) {
   return db.prepare("SELECT id FROM registrations WHERE phone=? AND type=? AND status IN ('paid','free')").get(phone, type) || null;
 }
 
+function findPendingRegistration(phone, type) {
+  return db.prepare("SELECT id FROM registrations WHERE phone=? AND type=? AND status='created'").get(phone, type) || null;
+}
+
 function createRegistration(registration) {
   const result = db.prepare(`INSERT INTO registrations(type,name,email,phone,details,amount_paise,status,user_id)
                              VALUES(?,?,?,?,?,?,?,?)`)
@@ -218,10 +222,6 @@ function listRegistrations(filters) {
   return db.prepare(sql).all(...params);
 }
 
-function listCompletedRegistrations() {
-  return db.prepare("SELECT * FROM registrations WHERE status IN ('paid','free') ORDER BY id").all();
-}
-
 module.exports = {
   connectDatabase,
   closeDatabase,
@@ -232,6 +232,7 @@ module.exports = {
   usernameExists,
   createAccount,
   findCompletedRegistration,
+  findPendingRegistration,
   createRegistration,
   getRegistrationById,
   getRegistrationByOrderId,
@@ -243,5 +244,4 @@ module.exports = {
   listOrganisers,
   getDashboardStats,
   listRegistrations,
-  listCompletedRegistrations,
 };

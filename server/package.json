@@ -7,7 +7,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "test": "node --no-warnings test.js && node --no-warnings test-free.js",
+    "test": "node --no-warnings test.js && node --no-warnings test-bypass.js",
     "start": "node index.js"
   },
   "keywords": [],

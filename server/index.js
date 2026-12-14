@@ -18,6 +18,7 @@ const {
   usernameExists,
   createAccount,
   findCompletedRegistration,
+  findPendingRegistration,
   createRegistration,
   getRegistrationById,
   getRegistrationByOrderId,
@@ -29,7 +30,6 @@ const {
   listOrganisers,
   getDashboardStats,
   listRegistrations,
-  listCompletedRegistrations,
 } = require('./db');
 const rzp = require('./razorpay');
 
@@ -42,8 +42,8 @@ if (!JWT_SECRET) {
   JWT_SECRET = crypto.randomBytes(32).toString('hex');
   console.warn('[warn] JWT_SECRET not set; using a random one (admin sessions reset on restart)');
 }
-if (!['free', 'mock', 'razorpay'].includes(PAYMENT_MODE)) {
-  throw new Error('PAYMENT_MODE must be free, mock, or razorpay');
+if (!['bypass', 'mock', 'razorpay'].includes(PAYMENT_MODE)) {
+  throw new Error('PAYMENT_MODE must be bypass, mock, or razorpay');
 }
 if (IS_PROD && PAYMENT_MODE === 'mock') throw new Error('Mock payments are not allowed in production');
 if (PAYMENT_MODE === 'razorpay' && rzp.MOCK) {
@@ -103,8 +103,8 @@ app.get('/api/config', async (_req, res) => {
     mockPayments: PAYMENT_MODE === 'mock',
     registrationOpen: await getSetting('registration_open') === '1',
     fees: {
-      player: PAYMENT_MODE === 'free' ? 0 : Number(await getSetting('player_fee_inr')),
-      team: PAYMENT_MODE === 'free' ? 0 : Number(await getSetting('team_fee_inr')),
+      player: Number(await getSetting('player_fee_inr')),
+      team: Number(await getSetting('team_fee_inr')),
     },
   });
 });
@@ -169,12 +169,11 @@ app.post('/api/registrations', regLimiter, async (req, res) => {
     const accountRole = value.type === 'player' ? 'player' : 'team_owner';
 
     // Prevent duplicate completed registration with the same phone and type.
-    const dup = await findCompletedRegistration(value.phone, value.type);
+    const dup = await findCompletedRegistration(value.phone, value.type)
+      || (PAYMENT_MODE === 'bypass' ? await findPendingRegistration(value.phone, value.type) : null);
     if (dup) return res.status(409).json({ error: 'This mobile number is already registered.' });
 
-    const feeInr = PAYMENT_MODE === 'free'
-      ? 0
-      : Number(await getSetting(value.type === 'player' ? 'player_fee_inr' : 'team_fee_inr'));
+    const feeInr = Number(await getSetting(value.type === 'player' ? 'player_fee_inr' : 'team_fee_inr'));
     const amountPaise = Math.round(feeInr * 100);
     if (await usernameExists(username)) return res.status(409).json({ error: 'That username is already in use' });
     userId = await createAccount({ username, passwordHash: hashPassword(password), role: accountRole });
@@ -185,19 +184,18 @@ app.post('/api/registrations', regLimiter, async (req, res) => {
       phone: value.phone,
       details: value.details,
       amount_paise: amountPaise,
-      status: PAYMENT_MODE === 'free' ? 'free' : 'created',
       user_id: userId,
     });
 
     const token = jwt.sign({ sub: userId, username, role: accountRole }, JWT_SECRET, { expiresIn: '8h' });
-    if (PAYMENT_MODE === 'free') {
+    if (PAYMENT_MODE === 'bypass') {
       registrationFinalized = true;
       return res.status(201).json({
         registrationId,
         username,
         role: accountRole,
         token,
-        paymentMode: 'free',
+        paymentMode: 'bypass',
       });
     }
 
@@ -233,7 +231,7 @@ app.post('/api/registrations', regLimiter, async (req, res) => {
 });
 
 app.post('/api/payments/verify', regLimiter, async (req, res) => {
-  if (PAYMENT_MODE === 'free') return res.status(403).json({ error: 'Payments are not enabled' });
+  if (PAYMENT_MODE === 'bypass') return res.status(403).json({ error: 'Payments are temporarily bypassed' });
   const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
   if (![razorpay_order_id, razorpay_payment_id, razorpay_signature].every((v) => typeof v === 'string' && v)) {
     return res.status(400).json({ error: 'Missing payment fields' });
@@ -355,7 +353,7 @@ app.get('/api/admin/registrations', requireManager, async (req, res) => {
 });
 
 app.get('/api/admin/registrations.csv', requireManager, async (_req, res) => {
-  const rows = (await listCompletedRegistrations()).map(rowToApi);
+  const rows = (await listRegistrations({})).map(rowToApi);
   const esc = (v) => {
     let s = v == null ? '' : String(v);
     if (/^[=+\-@]/.test(s)) s = "'" + s; // neutralise spreadsheet formula injection

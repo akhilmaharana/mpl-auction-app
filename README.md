@@ -38,15 +38,16 @@ When `MONGODB_URI` is blank, local development uses SQLite at `server/mpl.db`.
 5. Complete KYC, generate **Live** keys, swap them in, and set `NODE_ENV=production`.
    In production, `JWT_SECRET` and `MONGODB_URI` are always required. Razorpay keys are required when `PAYMENT_MODE=razorpay`.
 
-## Temporarily accept free registrations
-Set `PAYMENT_MODE=free` in the production environment and omit the Razorpay keys. Registrations are
-accepted without a payment step and recorded as free; the mock-payment endpoint stays disabled.
-Switch to `PAYMENT_MODE=razorpay` and configure real keys when you are ready to collect fees.
+## Temporarily bypass checkout
+Set `PAYMENT_MODE=bypass` in the production environment and omit the Razorpay keys. The normal
+registration fees remain visible and are recorded as pending; no payment is collected and the
+mock-payment endpoint stays disabled. Switch to `PAYMENT_MODE=razorpay` and configure real keys
+when you are ready to collect fees.
 
 ## Free deployment with Render and MongoDB Atlas
 1. Create a free MongoDB Atlas cluster and database user. Allow connections from Render in Atlas Network Access, then copy the connection string.
 2. Deploy `server` as a Render Web Service (`Root Directory: server`, `Build Command: npm install`, `Start Command: npm start`, Node 22.13 or newer).
-3. Set `NODE_ENV=production`, `PAYMENT_MODE=free`, `MONGODB_URI`, `MONGODB_DB_NAME=mpl_auction`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `JWT_SECRET` in Render's environment settings. Add Razorpay credentials later when enabling paid checkout. Do not commit the Atlas URI or secrets.
+3. Set `NODE_ENV=production`, `PAYMENT_MODE=bypass`, `MONGODB_URI`, `MONGODB_DB_NAME=mpl_auction`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `JWT_SECRET` in Render's environment settings. Add Razorpay credentials later when enabling paid checkout. Do not commit the Atlas URI or secrets.
 4. The Render free service can sleep while idle; the Atlas database stores application records separately. Existing SQLite records are not automatically copied to Atlas.
 5. Point the Vercel frontend's `/api` requests to the Render service URL (for example with a Vercel rewrite). The Angular development proxy does not apply to deployed sites.
 
@@ -58,7 +59,7 @@ cd ../server && NODE_ENV=production npm start   # also serves the built frontend
 One process serves both the site and the API. Production uses MongoDB Atlas for persistent records; local development can continue to use SQLite.
 
 ## How the payment flow is secured
-- Free mode records a completed registration with no payment ID or amount. Simulated payments are local-development-only.
+- Bypass mode keeps the registration pending at its configured fee and never simulates or marks a payment as paid.
 - The fee is set on the server. The browser cannot choose the amount.
 - Server creates the Razorpay order, browser opens Checkout with that `order_id`.
 - After payment, the server checks the HMAC-SHA256 signature (`order_id|payment_id`) with your key secret.

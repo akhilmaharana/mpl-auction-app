@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 
 export interface AppConfig {
-  paymentMode: 'free' | 'mock' | 'razorpay';
+  paymentMode: 'bypass' | 'mock' | 'razorpay';
   razorpayKeyId: string | null;
   mockPayments: boolean;
   registrationOpen: boolean;
@@ -15,7 +15,7 @@ interface CreatedRegistrationBase {
   token: string;
 }
 export type CreatedRegistration = CreatedRegistrationBase & (
-  | { paymentMode: 'free' }
+  | { paymentMode: 'bypass' }
   | {
     paymentMode: 'mock' | 'razorpay';
     order: { id: string; amount: number; currency: string };
@@ -40,7 +40,7 @@ export interface Settings {
   playerFee: number;
   teamFee: number;
   registrationOpen: boolean;
-  paymentMode: 'free' | 'mock' | 'razorpay';
+  paymentMode: 'bypass' | 'mock' | 'razorpay';
 }
 export interface Organiser { id: number; username: string; createdAt: string }
 

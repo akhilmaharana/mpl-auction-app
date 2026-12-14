@@ -109,6 +109,10 @@ async function findCompletedRegistration(phone, type) {
   return registrations.findOne({ phone, type, status: { $in: ['paid', 'free'] } }, { projection: { id: 1 } });
 }
 
+async function findPendingRegistration(phone, type) {
+  return registrations.findOne({ phone, type, status: 'created' }, { projection: { id: 1 } });
+}
+
 async function createRegistration(registration) {
   const id = await nextId('registration');
   await registrations.insertOne({
@@ -208,10 +212,6 @@ function listRegistrations(filters) {
   return registrations.find(query).sort({ id: -1 }).limit(1000).toArray();
 }
 
-function listCompletedRegistrations() {
-  return registrations.find({ status: { $in: ['paid', 'free'] } }).sort({ id: 1 }).toArray();
-}
-
 module.exports = {
   connectDatabase,
   closeDatabase,
@@ -222,6 +222,7 @@ module.exports = {
   usernameExists,
   createAccount,
   findCompletedRegistration,
+  findPendingRegistration,
   createRegistration,
   getRegistrationById,
   getRegistrationByOrderId,
@@ -233,5 +234,4 @@ module.exports = {
   listOrganisers,
   getDashboardStats,
   listRegistrations,
-  listCompletedRegistrations,
 };

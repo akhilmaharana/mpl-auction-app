@@ -16,15 +16,15 @@ import { openCheckout } from '../core/razorpay';
         @if (!c.registrationOpen) {
           <div class="alert info">Registrations are currently closed.</div>
         } @else {
-          @if (c.paymentMode === 'free') {
-            <div class="alert info">Registration is free right now. No payment is required.</div>
+          @if (c.paymentMode === 'bypass') {
+            <div class="alert info">Payment checkout is temporarily bypassed. The registration fee will remain pending.</div>
           } @else if (c.mockPayments) {
             <div class="alert info">Test mode: Razorpay keys are not configured, so payments are simulated.</div>
           }
 
           <div class="tabs" role="tablist">
-            <button type="button" role="tab" [attr.aria-selected]="type() === 'player'" (click)="type.set('player')">{{ c.paymentMode === 'free' ? 'Player · Free' : 'Player · ₹' + c.fees.player }}</button>
-            <button type="button" role="tab" [attr.aria-selected]="type() === 'team'" (click)="type.set('team')">{{ c.paymentMode === 'free' ? 'Team · Free' : 'Team · ₹' + c.fees.team }}</button>
+            <button type="button" role="tab" [attr.aria-selected]="type() === 'player'" (click)="type.set('player')">Player · ₹{{ c.fees.player }}</button>
+            <button type="button" role="tab" [attr.aria-selected]="type() === 'team'" (click)="type.set('team')">Team · ₹{{ c.fees.team }}</button>
           </div>
 
           <form class="card" [formGroup]="form" (ngSubmit)="submit()" novalidate>
@@ -119,7 +119,7 @@ import { openCheckout } from '../core/razorpay';
             }
 
             <button class="btn" type="submit" [disabled]="busy()">
-              {{ busy() ? 'Please wait…' : c.paymentMode === 'free' ? 'Complete free registration' : 'Pay ₹' + fee() + ' and register' }}
+              {{ busy() ? 'Please wait…' : c.paymentMode === 'bypass' ? 'Register (payment pending)' : 'Pay ₹' + fee() + ' and register' }}
             </button>
           </form>
         }
@@ -204,7 +204,7 @@ export class Register {
     this.api.register(body).subscribe({
       next: async (created) => {
         this.auth.establishSession({ token: created.token, username: created.username, role: created.role });
-        if (created.paymentMode === 'free') {
+        if (created.paymentMode === 'bypass') {
           this.router.navigate(['/success', created.registrationId]);
           return;
         }

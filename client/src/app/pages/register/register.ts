@@ -79,7 +79,7 @@ export class Register {
     this.api.register(body).subscribe({
       next: async (created) => {
         this.auth.establishSession({ token: created.token, username: created.username, role: created.role });
-        if (created.paymentMode === 'free') {
+        if (created.paymentMode === 'bypass') {
           this.router.navigate(['/success', created.registrationId]);
           return;
         }
