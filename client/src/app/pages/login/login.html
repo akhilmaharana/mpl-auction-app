@@ -1,0 +1,20 @@
+<div class="container wrap">
+  <form class="card" [formGroup]="form" (ngSubmit)="submit()">
+    <p class="eyebrow">MPL Auction accounts</p>
+    <h2>Sign in</h2>
+    <p class="intro">For players, team owners, and organisers.</p>
+    @if (error()) { <div class="alert error" role="alert">{{ error() }}</div> }
+    <div class="field">
+      <label for="username">Username</label>
+      <input id="username" formControlName="username" autocomplete="username" />
+    </div>
+    <div class="field">
+      <label for="password">Password</label>
+      <input id="password" type="password" formControlName="password" autocomplete="current-password" />
+    </div>
+    <button class="btn dark" type="submit" [disabled]="form.invalid || busy()">
+      {{ busy() ? 'Signing in…' : 'Sign in' }}
+    </button>
+    <p class="admin-link">Administrator? <a routerLink="/admin/login">Use admin sign in</a></p>
+  </form>
+</div>

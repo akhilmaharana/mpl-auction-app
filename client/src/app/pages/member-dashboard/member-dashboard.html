@@ -1,0 +1,37 @@
+<div class="container wrap">
+  <div class="heading">
+    <div>
+      <p class="eyebrow">{{ auth.role() === 'player' ? 'Player account' : 'Team owner account' }}</p>
+      <h2>Welcome, {{ auth.username() }}</h2>
+    </div>
+  </div>
+
+  @if (error()) { <div class="alert error" role="alert">{{ error() }}</div> }
+
+  <section class="registrations" aria-label="Your registrations">
+    @for (registration of registrations(); track registration.id) {
+      <article class="card registration">
+        <div class="registration-heading">
+          <div>
+            <p class="eyebrow">Registration #{{ registration.id }}</p>
+            <h3>{{ registration.type === 'player' ? 'Player registration' : 'Team registration' }}</h3>
+          </div>
+          <span class="badge" [class]="'badge ' + registration.status">
+            {{ registration.status === 'created' ? 'Pending payment' : registration.status }}
+          </span>
+        </div>
+        <dl>
+          <div><dt>Name</dt><dd>{{ registration.name }}</dd></div>
+          <div><dt>Contact</dt><dd>{{ registration.phone }} · {{ registration.email }}</dd></div>
+          <div><dt>Details</dt><dd>{{ summary(registration) || '—' }}</dd></div>
+          <div><dt>Fee</dt><dd>₹{{ registration.amountInr }}</dd></div>
+          <div><dt>Submitted</dt><dd>{{ registration.createdAt + 'Z' | date: 'dd MMM yyyy, HH:mm' }}</dd></div>
+        </dl>
+      </article>
+    } @empty {
+      @if (!error()) {
+        <div class="card empty">No registration is linked to this account yet.</div>
+      }
+    }
+  </section>
+</div>

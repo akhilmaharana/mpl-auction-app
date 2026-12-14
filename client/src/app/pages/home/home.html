@@ -1,0 +1,60 @@
+<section class="hero">
+  <div class="container hero-inner">
+    <div class="hero-copy">
+      @if (cfg(); as c) {
+        @if (c.registrationOpen) {
+          <p class="status-pill"><span aria-hidden="true"></span> Registrations are open</p>
+        }
+      }
+      <p class="eyebrow">MPL <span aria-hidden="true">&bull;</span> Season 3</p>
+      <h1>MPL Player Auction</h1>
+      <p class="lead">Your next big innings starts here. Join the player pool or register your franchise and build a squad to remember.</p>
+      @if (cfg(); as c) {
+        @if (c.registrationOpen) {
+          <div class="hero-actions">
+            <a class="btn" routerLink="/register" [queryParams]="{ type: 'player' }">Register as player <span>₹{{ c.fees.player }}</span></a>
+            <a class="btn secondary" routerLink="/register" [queryParams]="{ type: 'team' }">Register a team <span>₹{{ c.fees.team }}</span></a>
+          </div>
+          <p class="secure-note"><span aria-hidden="true">✓</span> Secure payment powered by Razorpay</p>
+        } @else {
+          <div class="alert info">Registrations are currently closed.</div>
+        }
+      }
+    </div>
+
+    <div class="hero-art" aria-hidden="true">
+      <div class="art-orbit orbit-outer"></div>
+      <div class="art-orbit orbit-inner"></div>
+      <div class="art-ball"><span>MPL</span></div>
+      <div class="art-season"><span>SEASON</span><strong>03</strong></div>
+      <div class="art-caption"><span class="caption-line"></span> THE ROAD TO AUCTION DAY</div>
+    </div>
+  </div>
+</section>
+
+<section class="process-section">
+  <div class="container">
+    <div class="section-heading">
+      <p class="eyebrow">Your auction journey</p>
+      <h2>Three steps. One big opportunity.</h2>
+      <p>Getting into the MPL auction is simple.</p>
+    </div>
+    <div class="steps">
+      <article class="step-card">
+        <div class="step-top"><span class="n">01</span><span class="step-mark" aria-hidden="true">↗</span></div>
+        <h3>Fill the form</h3>
+        <p>Tell us about your playing role or your franchise.</p>
+      </article>
+      <article class="step-card">
+        <div class="step-top"><span class="n">02</span><span class="step-mark" aria-hidden="true">₹</span></div>
+        <h3>Pay securely</h3>
+        <p>Pay by UPI, card, or netbanking through Razorpay.</p>
+      </article>
+      <article class="step-card">
+        <div class="step-top"><span class="n">03</span><span class="step-mark" aria-hidden="true">✓</span></div>
+        <h3>You're in</h3>
+        <p>Paid registrations are added to the auction list by the organisers.</p>
+      </article>
+    </div>
+  </div>
+</section>

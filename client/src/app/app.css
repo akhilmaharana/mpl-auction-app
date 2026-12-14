@@ -1,0 +1,10 @@
+.top { background: var(--green-900); color: #fff; position: sticky; top: 0; z-index: 10; }
+.bar { display: flex; align-items: center; justify-content: space-between; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font-family: 'Bebas Neue', sans-serif; font-size: 1.5rem; letter-spacing: .06em; }
+nav { display: flex; gap: 18px; align-items: center; }
+nav a, nav .link { color: #dcefe4; text-decoration: none; font: inherit; font-size: .95rem; background: none; border: 0; cursor: pointer; padding: 4px 2px; border-bottom: 2px solid transparent; }
+nav a:hover, nav .link:hover { color: #fff; }
+nav a.active { color: var(--gold); border-bottom-color: var(--gold); }
+nav a:focus-visible, nav .link:focus-visible, .brand:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.foot { padding: 32px 16px; color: var(--muted); font-size: .85rem; text-align: center; }
+main { min-height: calc(100vh - 140px); }

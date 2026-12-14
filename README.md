@@ -1,0 +1,63 @@
+# MPL Auction: registration, Razorpay payments, admin
+
+Angular 22 frontend + Node.js (Express) backend + SQLite. Phase 1: player and team registration with
+paid checkout, admin login, admin dashboard. The live bidding screen is phase 2.
+
+## Run locally
+```bash
+# 1. Backend
+cd server
+cp .env.example .env        # set ADMIN_PASSWORD (and later the Razorpay keys)
+npm install
+npm start                   # http://localhost:3000
+
+# 2. Frontend (second terminal)
+cd client
+npm install
+npm start                   # http://localhost:4200  (proxies /api to :3000)
+```
+With no Razorpay keys the app runs in **simulated payment mode** (a banner shows on the form), so you can
+click through the whole flow. Admin: `/admin/login` with the username and password from `.env`.
+
+## Roles and accounts
+- Player and team-owner accounts are created as part of the public registration form. Their dashboard at `/account` shows only their own registration and payment status.
+- Players, team owners, and organisers sign in at `/login`. Admins continue to use `/admin/login`.
+- Admins create organiser accounts from the admin dashboard. Organisers can manage fees and registration availability, and view/export participants. They cannot create accounts or manage payments.
+- Passwords are stored as scrypt hashes. There is no email verification or self-service password reset in this version; admins should share organiser credentials securely.
+- Existing registrations are not automatically linked to a new member account; they remain visible to admins and organisers.
+- Live bidding is not included yet.
+
+## Going live with Razorpay
+1. Create a Razorpay account, then Dashboard > Account & Settings > API Keys. Generate **Test** keys first.
+2. Put `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in `server/.env` and restart. Mock mode switches off.
+3. Test with Razorpay's test UPI/cards (listed in their docs). Confirm the registration shows as `paid` in the dashboard.
+4. Webhook (recommended, covers the case where a user closes the tab right after paying):
+   Dashboard > Webhooks > add `https://YOUR-DOMAIN/api/webhooks/razorpay`, events `payment.captured`,
+   `order.paid`, `payment.failed`, set a secret and put it in `RAZORPAY_WEBHOOK_SECRET`.
+5. Complete KYC, generate **Live** keys, swap them in, and set `NODE_ENV=production`.
+   In production the server refuses to start without Razorpay keys and `JWT_SECRET`.
+
+## Production build
+```bash
+cd client && npm run build      # outputs client/dist/mpl-client/browser
+cd ../server && NODE_ENV=production npm start   # also serves the built frontend
+```
+One process serves both the site and the API. Host it anywhere that runs Node and keeps a disk
+(Render/Railway with a persistent disk, a VPS, or AWS EC2). The SQLite file is `server/mpl.db`; back it up.
+For a host without persistent disk, move to Postgres/RDS (only `db.js` and the SQL in `index.js` change).
+
+## How the payment flow is secured
+- The fee is set on the server. The browser cannot choose the amount.
+- Server creates the Razorpay order, browser opens Checkout with that `order_id`.
+- After payment, the server checks the HMAC-SHA256 signature (`order_id|payment_id`) with your key secret.
+  Only then is the registration marked `paid`. The webhook does the same independently and checks the amount.
+- Confirmation is idempotent, so the verify call and the webhook can both arrive safely.
+- Admin routes need a JWT (8h). Login is rate limited. Passwords are hashed with scrypt.
+- Content-Security-Policy allows only Razorpay's domains (`checkout.razorpay.com`, `api.razorpay.com`).
+  If Razorpay Checkout shows a blank modal in your browser console, check CSP errors first.
+
+## Tests
+`cd server && npm test` runs an API test of registration, forged-signature rejection, webhook, admin auth, CSV and settings.
+
+## Phase 2 ideas
+Teams with purses, player pool, live bidding over WebSockets, projector screen, sold/unsold history.

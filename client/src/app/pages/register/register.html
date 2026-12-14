@@ -1,0 +1,118 @@
+<div class="container wrap">
+  <h2>Register for the MPL auction</h2>
+
+  @if (cfg(); as c) {
+    @if (!c.registrationOpen) {
+      <div class="alert info">Registrations are currently closed.</div>
+    } @else {
+      @if (c.mockPayments) {
+        <div class="alert info">Test mode: Razorpay keys are not configured, so payments are simulated.</div>
+      }
+
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" [attr.aria-selected]="type() === 'player'" (click)="type.set('player')">Player · ₹{{ c.fees.player }}</button>
+        <button type="button" role="tab" [attr.aria-selected]="type() === 'team'" (click)="type.set('team')">Team · ₹{{ c.fees.team }}</button>
+      </div>
+
+      <form class="card" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+        @if (error()) { <div class="alert error" role="alert">{{ error() }}</div> }
+
+        <div class="grid2">
+          <div class="field">
+            <label for="name">{{ type() === 'player' ? 'Full name' : 'Owner name' }}</label>
+            <input id="name" formControlName="name" autocomplete="name" />
+            @if (bad('name')) { <div class="err">Enter at least 2 characters</div> }
+          </div>
+          <div class="field">
+            <label for="phone">Mobile number</label>
+            <input id="phone" formControlName="phone" inputmode="numeric" autocomplete="tel" placeholder="10-digit number" />
+            @if (bad('phone')) { <div class="err">Enter a valid 10-digit Indian mobile number</div> }
+          </div>
+        </div>
+        <div class="field">
+          <label for="email">Email</label>
+          <input id="email" type="email" formControlName="email" autocomplete="email" />
+          @if (bad('email')) { <div class="err">Enter a valid email</div> }
+        </div>
+        <div class="grid2">
+          <div class="field">
+            <label for="username">Choose a username</label>
+            <input id="username" formControlName="username" autocomplete="username" />
+            @if (bad('username')) { <div class="err">Use 3-32 letters, numbers, dots, underscores or hyphens</div> }
+          </div>
+          <div class="field">
+            <label for="password">Create a password</label>
+            <input id="password" type="password" formControlName="password" autocomplete="new-password" />
+            @if (bad('password')) { <div class="err">Password must be at least 8 characters</div> }
+          </div>
+        </div>
+        <p class="account-note">These credentials create your {{ type() === 'player' ? 'player' : 'team owner' }} account for checking registration status.</p>
+
+        @if (type() === 'player') {
+          <div class="grid2">
+            <div class="field">
+              <label for="role">Playing role</label>
+              <select id="role" formControlName="role">
+                <option value="">Select…</option>
+                @for (r of roles; track r) { <option [value]="r">{{ r }}</option> }
+              </select>
+              @if (bad('role')) { <div class="err">Select a role</div> }
+            </div>
+            <div class="field">
+              <label for="bat">Batting style</label>
+              <select id="bat" formControlName="battingStyle">
+                <option value="">Select…</option>
+                <option>Right-hand</option>
+                <option>Left-hand</option>
+              </select>
+              @if (bad('battingStyle')) { <div class="err">Select a batting style</div> }
+            </div>
+            <div class="field">
+              <label for="bowl">Bowling style <span class="opt">(optional)</span></label>
+              <input id="bowl" formControlName="bowlingStyle" placeholder="e.g. Right-arm medium" />
+            </div>
+            <div class="field">
+              <label for="age">Age</label>
+              <input id="age" type="number" formControlName="age" min="10" max="99" />
+              @if (bad('age')) { <div class="err">Enter a valid age</div> }
+            </div>
+            <div class="field">
+              <label for="prev">Previous team <span class="opt">(optional)</span></label>
+              <input id="prev" formControlName="previousTeam" />
+            </div>
+            <div class="field">
+              <label for="jersey">Jersey size <span class="opt">(optional)</span></label>
+              <select id="jersey" formControlName="jerseySize">
+                <option value="">Select…</option>
+                @for (s of sizes; track s) { <option>{{ s }}</option> }
+              </select>
+            </div>
+          </div>
+        } @else {
+          <div class="grid2">
+            <div class="field">
+              <label for="tn">Team name</label>
+              <input id="tn" formControlName="teamName" />
+              @if (bad('teamName')) { <div class="err">Team name is required</div> }
+            </div>
+            <div class="field">
+              <label for="cap">Captain name <span class="opt">(optional)</span></label>
+              <input id="cap" formControlName="captainName" />
+            </div>
+            <div class="field">
+              <label for="city">City <span class="opt">(optional)</span></label>
+              <input id="city" formControlName="city" />
+            </div>
+          </div>
+        }
+
+        <button class="btn" type="submit" [disabled]="busy()">
+          {{ busy() ? 'Please wait…' : 'Pay ₹' + fee() + ' and register' }}
+        </button>
+        <p class="signin-note">Already have an account? <a routerLink="/login">Sign in</a></p>
+      </form>
+    }
+  } @else {
+    <p>Loading…</p>
+  }
+</div>

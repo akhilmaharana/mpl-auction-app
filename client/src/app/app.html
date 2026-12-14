@@ -1,0 +1,24 @@
+<header class="top">
+  <div class="container bar">
+    <a routerLink="/" class="brand" aria-label="MPL Auction home">
+      <svg width="30" height="30" viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r="46" fill="#f5c542"/>
+        <path d="M20 50 Q50 20 80 50" stroke="#063d27" stroke-width="7" fill="none"/>
+        <path d="M20 50 Q50 80 80 50" stroke="#063d27" stroke-width="7" fill="none"/>
+      </svg>
+      <span>MPL AUCTION Season 3</span>
+    </a>
+    <nav aria-label="Main">
+      <a routerLink="/register" routerLinkActive="active">Register</a>
+      @if (auth.token()) {
+        <a [routerLink]="auth.dashboardPath()" routerLinkActive="active">Dashboard</a>
+        <button type="button" class="link" (click)="auth.logout()">Log out</button>
+      } @else {
+        <a routerLink="/login" routerLinkActive="active">Sign in</a>
+        <a routerLink="/admin/login" routerLinkActive="active">Admin</a>
+      }
+    </nav>
+  </div>
+</header>
+<main><router-outlet /></main>
+<footer class="container foot">MPL cricket league auction &middot; payments secured by Razorpay</footer>

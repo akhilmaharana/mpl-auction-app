@@ -1,0 +1,19 @@
+.wrap {
+  max-width: 480px;
+  padding-top: 48px;
+  padding-bottom: 48px;
+}
+.eyebrow {
+  margin: 0 0 6px;
+  color: var(--green-700);
+  font-size: .78rem;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.intro,
+.admin-link {
+  color: var(--muted);
+}
+.intro { margin: 0 0 24px; }
+.admin-link { margin: 20px 0 0; font-size: .9rem; }

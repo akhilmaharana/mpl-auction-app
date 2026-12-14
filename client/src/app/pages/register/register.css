@@ -1,0 +1,40 @@
+.wrap {
+  max-width: 720px;
+  padding-top: 32px;
+  padding-bottom: 32px;
+}
+.tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.tabs button {
+  flex: 1;
+  padding: 10px;
+  font: inherit;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.tabs button[aria-selected='true'] {
+  background: var(--green-700);
+  color: #fff;
+  border-color: var(--green-700);
+}
+.opt {
+  color: var(--muted);
+  font-weight: 400;
+}
+.account-note {
+  margin: -4px 0 16px;
+  color: var(--muted);
+  font-size: .85rem;
+}
+.signin-note {
+  margin: 16px 0 0;
+  color: var(--muted);
+  font-size: .9rem;
+}

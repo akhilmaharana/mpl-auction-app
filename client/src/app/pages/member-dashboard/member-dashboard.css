@@ -1,0 +1,55 @@
+.wrap {
+  padding-top: 32px;
+  padding-bottom: 48px;
+}
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 24px;
+}
+.eyebrow {
+  margin: 0 0 4px;
+  color: var(--green-700);
+  font-size: .78rem;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.registrations {
+  display: grid;
+  gap: 16px;
+}
+.registration { padding: 22px; }
+.registration-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.registration-heading h3 { margin: 0; }
+.badge {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--green-100);
+  color: var(--green-700);
+  font-size: .8rem;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+.badge.created { background: color-mix(in srgb, var(--gold) 28%, transparent); color: var(--gold-dark); }
+.badge.failed { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
+dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 24px;
+  margin: 0;
+}
+dt { color: var(--muted); font-size: .8rem; }
+dd { margin: 3px 0 0; overflow-wrap: anywhere; }
+.empty { color: var(--muted); text-align: center; }
+@media (max-width: 600px) {
+  .registration-heading { flex-direction: column; }
+  dl { grid-template-columns: 1fr; }
+}
