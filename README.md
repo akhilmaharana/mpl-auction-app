@@ -49,7 +49,7 @@ when you are ready to collect fees.
 2. Deploy `server` as a Render Web Service (`Root Directory: server`, `Build Command: npm install`, `Start Command: npm start`, Node 22.13 or newer).
 3. Set `NODE_ENV=production`, `PAYMENT_MODE=bypass`, `MONGODB_URI`, `MONGODB_DB_NAME=mpl_auction`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `JWT_SECRET` in Render's environment settings. Add Razorpay credentials later when enabling paid checkout. Do not commit the Atlas URI or secrets.
 4. The Render free service can sleep while idle; the Atlas database stores application records separately. Existing SQLite records are not automatically copied to Atlas.
-5. Point the Vercel frontend's `/api` requests to the Render service URL (for example with a Vercel rewrite). The Angular development proxy does not apply to deployed sites.
+5. Deploy the frontend from the `client` directory on Vercel (`Root Directory: client`, `Build Command: npm run build`, `Output Directory: dist/mpl-client/browser`). `client/vercel.json` rewrites `/api/*` to the Render service; the Angular development proxy does not apply to deployed sites.
 
 ## Production build
 ```bash

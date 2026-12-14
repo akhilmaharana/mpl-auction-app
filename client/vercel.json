@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://mpl-auction-app.onrender.com/api/:path*"
+    }
+  ]
+}
