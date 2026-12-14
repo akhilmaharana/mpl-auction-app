@@ -31,6 +31,7 @@ const app = require('./index');
   // config
   let r = await call('GET', '/api/config');
   assert.equal(r.status, 200);
+  assert.equal(r.json.paymentMode, 'mock');
   assert.equal(r.json.mockPayments, true);
   assert.equal(r.json.fees.player, 100);
 

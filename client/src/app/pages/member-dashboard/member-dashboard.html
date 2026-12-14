@@ -17,14 +17,14 @@
             <h3>{{ registration.type === 'player' ? 'Player registration' : 'Team registration' }}</h3>
           </div>
           <span class="badge" [class]="'badge ' + registration.status">
-            {{ registration.status === 'created' ? 'Pending payment' : registration.status }}
+            {{ registration.status === 'created' ? 'Pending payment' : registration.status === 'free' ? 'Registered (free)' : registration.status }}
           </span>
         </div>
         <dl>
           <div><dt>Name</dt><dd>{{ registration.name }}</dd></div>
           <div><dt>Contact</dt><dd>{{ registration.phone }} · {{ registration.email }}</dd></div>
           <div><dt>Details</dt><dd>{{ summary(registration) || '—' }}</dd></div>
-          <div><dt>Fee</dt><dd>₹{{ registration.amountInr }}</dd></div>
+          <div><dt>Registration fee</dt><dd>{{ registration.status === 'free' ? 'Free' : '₹' + registration.amountInr }}</dd></div>
           <div><dt>Submitted</dt><dd>{{ registration.createdAt + 'Z' | date: 'dd MMM yyyy, HH:mm' }}</dd></div>
         </dl>
       </article>

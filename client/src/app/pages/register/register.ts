@@ -68,20 +68,32 @@ export class Register {
     this.error.set('');
     this.form.markAllAsTouched();
     if (this.form.invalid) return;
-    const cfg = this.cfg()!;
+    const cfg = this.cfg();
+    if (!cfg) {
+      this.fail('Registration settings are still loading. Please try again.');
+      return;
+    }
     this.busy.set(true);
     const body = { type: this.type(), ...this.form.getRawValue() };
 
     this.api.register(body).subscribe({
       next: async (created) => {
         this.auth.establishSession({ token: created.token, username: created.username, role: created.role });
+        if (created.paymentMode === 'free') {
+          this.router.navigate(['/success', created.registrationId]);
+          return;
+        }
         try {
           let proof;
-          if (cfg.mockPayments) {
+          if (created.paymentMode === 'mock') {
             proof = await new Promise<any>((res, rej) => this.api.mockPay(created.order.id).subscribe({ next: res, error: rej }));
           } else {
+            if (!cfg.razorpayKeyId) {
+              this.fail('Payment is not configured. Please contact the organisers.');
+              return;
+            }
             proof = await openCheckout({
-              keyId: cfg.razorpayKeyId!,
+              keyId: cfg.razorpayKeyId,
               orderId: created.order.id,
               amountPaise: created.order.amount,
               prefill: created.prefill,

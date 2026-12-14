@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS registrations (
   phone TEXT NOT NULL,
   details TEXT NOT NULL DEFAULT '{}',
   amount_paise INTEGER NOT NULL,
-  status TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created','paid','failed')),
+  status TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created','paid','failed','free')),
   razorpay_order_id TEXT UNIQUE,
   razorpay_payment_id TEXT,
   razorpay_signature TEXT,
@@ -43,6 +43,44 @@ CREATE INDEX IF NOT EXISTS idx_reg_status ON registrations(status);
 
 if (!db.prepare('PRAGMA table_info(registrations)').all().some((column) => column.name === 'user_id')) {
   db.exec('ALTER TABLE registrations ADD COLUMN user_id INTEGER REFERENCES users(id)');
+}
+
+const registrationsSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='registrations'").get().sql;
+if (!registrationsSql.includes("'free'")) {
+  db.exec(`
+    BEGIN;
+    DROP INDEX IF EXISTS idx_reg_status;
+    DROP INDEX IF EXISTS idx_reg_user;
+    ALTER TABLE registrations RENAME TO registrations_legacy;
+    CREATE TABLE registrations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      type TEXT NOT NULL CHECK (type IN ('player','team')),
+      name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      details TEXT NOT NULL DEFAULT '{}',
+      amount_paise INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created','paid','failed','free')),
+      razorpay_order_id TEXT UNIQUE,
+      razorpay_payment_id TEXT,
+      razorpay_signature TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      paid_at TEXT,
+      user_id INTEGER REFERENCES users(id)
+    );
+    INSERT INTO registrations(
+      id,type,name,email,phone,details,amount_paise,status,razorpay_order_id,
+      razorpay_payment_id,razorpay_signature,created_at,paid_at,user_id
+    )
+    SELECT
+      id,type,name,email,phone,details,amount_paise,status,razorpay_order_id,
+      razorpay_payment_id,razorpay_signature,created_at,paid_at,user_id
+    FROM registrations_legacy;
+    DROP TABLE registrations_legacy;
+    CREATE INDEX idx_reg_status ON registrations(status);
+    CREATE INDEX idx_reg_user ON registrations(user_id);
+    COMMIT;
+  `);
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_reg_user ON registrations(user_id)');
 
@@ -94,15 +132,15 @@ function createAccount({ username, passwordHash, role }) {
   return Number(result.lastInsertRowid);
 }
 
-function findPaidRegistration(phone, type) {
-  return db.prepare("SELECT id FROM registrations WHERE phone=? AND type=? AND status='paid'").get(phone, type) || null;
+function findCompletedRegistration(phone, type) {
+  return db.prepare("SELECT id FROM registrations WHERE phone=? AND type=? AND status IN ('paid','free')").get(phone, type) || null;
 }
 
 function createRegistration(registration) {
-  const result = db.prepare(`INSERT INTO registrations(type,name,email,phone,details,amount_paise,user_id)
-                             VALUES(?,?,?,?,?,?,?)`)
+  const result = db.prepare(`INSERT INTO registrations(type,name,email,phone,details,amount_paise,status,user_id)
+                             VALUES(?,?,?,?,?,?,?,?)`)
     .run(registration.type, registration.name, registration.email, registration.phone,
-      JSON.stringify(registration.details), registration.amount_paise, registration.user_id);
+      JSON.stringify(registration.details), registration.amount_paise, registration.status || 'created', registration.user_id);
   return Number(result.lastInsertRowid);
 }
 
@@ -158,8 +196,8 @@ function listOrganisers() {
 function getDashboardStats() {
   const query = (sql) => db.prepare(sql).get();
   return {
-    players: query("SELECT COUNT(*) AS c FROM registrations WHERE type='player' AND status='paid'").c,
-    teams: query("SELECT COUNT(*) AS c FROM registrations WHERE type='team' AND status='paid'").c,
+    players: query("SELECT COUNT(*) AS c FROM registrations WHERE type='player' AND status IN ('paid','free')").c,
+    teams: query("SELECT COUNT(*) AS c FROM registrations WHERE type='team' AND status IN ('paid','free')").c,
     pending: query("SELECT COUNT(*) AS c FROM registrations WHERE status='created'").c,
     failed: query("SELECT COUNT(*) AS c FROM registrations WHERE status='failed'").c,
     collectedInr: query("SELECT COALESCE(SUM(amount_paise),0) AS s FROM registrations WHERE status='paid'").s / 100,
@@ -170,7 +208,7 @@ function listRegistrations(filters) {
   const where = [];
   const params = [];
   if (['player', 'team'].includes(filters.type)) { where.push('type=?'); params.push(filters.type); }
-  if (['created', 'paid', 'failed'].includes(filters.status)) { where.push('status=?'); params.push(filters.status); }
+  if (['created', 'paid', 'failed', 'free'].includes(filters.status)) { where.push('status=?'); params.push(filters.status); }
   if (filters.q) {
     where.push('(name LIKE ? OR email LIKE ? OR phone LIKE ?)');
     const like = `%${String(filters.q).slice(0, 50)}%`;
@@ -180,8 +218,8 @@ function listRegistrations(filters) {
   return db.prepare(sql).all(...params);
 }
 
-function listPaidRegistrations() {
-  return db.prepare("SELECT * FROM registrations WHERE status='paid' ORDER BY id").all();
+function listCompletedRegistrations() {
+  return db.prepare("SELECT * FROM registrations WHERE status IN ('paid','free') ORDER BY id").all();
 }
 
 module.exports = {
@@ -193,7 +231,7 @@ module.exports = {
   findAccountByUsername,
   usernameExists,
   createAccount,
-  findPaidRegistration,
+  findCompletedRegistration,
   createRegistration,
   getRegistrationById,
   getRegistrationByOrderId,
@@ -205,5 +243,5 @@ module.exports = {
   listOrganisers,
   getDashboardStats,
   listRegistrations,
-  listPaidRegistrations,
+  listCompletedRegistrations,
 };

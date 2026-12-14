@@ -105,8 +105,8 @@ async function createAccount({ username, passwordHash, role }) {
   return id;
 }
 
-async function findPaidRegistration(phone, type) {
-  return registrations.findOne({ phone, type, status: 'paid' }, { projection: { id: 1 } });
+async function findCompletedRegistration(phone, type) {
+  return registrations.findOne({ phone, type, status: { $in: ['paid', 'free'] } }, { projection: { id: 1 } });
 }
 
 async function createRegistration(registration) {
@@ -114,7 +114,7 @@ async function createRegistration(registration) {
   await registrations.insertOne({
     ...registration,
     id,
-    status: 'created',
+    status: registration.status || 'created',
     created_at: nowString(),
     paid_at: null,
   });
@@ -135,7 +135,7 @@ async function setRegistrationOrder(id, orderId) {
 
 async function cleanupIncompleteSignup(registrationId, userId) {
   if (registrationId != null) {
-    await registrations.deleteOne({ id: registrationId, user_id: userId, status: 'created' });
+    await registrations.deleteOne({ id: registrationId, user_id: userId, status: { $in: ['created', 'free'] } });
   }
   await accounts.deleteOne({ id: userId, role: { $in: ['player', 'team_owner'] } });
 }
@@ -175,8 +175,8 @@ async function listOrganisers() {
 
 async function getDashboardStats() {
   const [players, teams, pending, failed, totals] = await Promise.all([
-    registrations.countDocuments({ type: 'player', status: 'paid' }),
-    registrations.countDocuments({ type: 'team', status: 'paid' }),
+    registrations.countDocuments({ type: 'player', status: { $in: ['paid', 'free'] } }),
+    registrations.countDocuments({ type: 'team', status: { $in: ['paid', 'free'] } }),
     registrations.countDocuments({ status: 'created' }),
     registrations.countDocuments({ status: 'failed' }),
     registrations.aggregate([
@@ -200,7 +200,7 @@ function escapeRegex(value) {
 function listRegistrations(filters) {
   const query = {};
   if (['player', 'team'].includes(filters.type)) query.type = filters.type;
-  if (['created', 'paid', 'failed'].includes(filters.status)) query.status = filters.status;
+  if (['created', 'paid', 'failed', 'free'].includes(filters.status)) query.status = filters.status;
   if (filters.q) {
     const pattern = new RegExp(escapeRegex(String(filters.q).slice(0, 50)), 'i');
     query.$or = [{ name: pattern }, { email: pattern }, { phone: pattern }];
@@ -208,8 +208,8 @@ function listRegistrations(filters) {
   return registrations.find(query).sort({ id: -1 }).limit(1000).toArray();
 }
 
-function listPaidRegistrations() {
-  return registrations.find({ status: 'paid' }).sort({ id: 1 }).toArray();
+function listCompletedRegistrations() {
+  return registrations.find({ status: { $in: ['paid', 'free'] } }).sort({ id: 1 }).toArray();
 }
 
 module.exports = {
@@ -221,7 +221,7 @@ module.exports = {
   findAccountByUsername,
   usernameExists,
   createAccount,
-  findPaidRegistration,
+  findCompletedRegistration,
   createRegistration,
   getRegistrationById,
   getRegistrationByOrderId,
@@ -233,5 +233,5 @@ module.exports = {
   listOrganisers,
   getDashboardStats,
   listRegistrations,
-  listPaidRegistrations,
+  listCompletedRegistrations,
 };

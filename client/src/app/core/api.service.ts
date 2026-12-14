@@ -2,19 +2,26 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 
 export interface AppConfig {
+  paymentMode: 'free' | 'mock' | 'razorpay';
   razorpayKeyId: string | null;
   mockPayments: boolean;
   registrationOpen: boolean;
   fees: { player: number; team: number };
 }
-export interface CreatedRegistration {
+interface CreatedRegistrationBase {
   registrationId: number;
   username: string;
   role: 'player' | 'team_owner';
   token: string;
-  order: { id: string; amount: number; currency: string };
-  prefill: { name: string; email: string; contact: string };
 }
+export type CreatedRegistration = CreatedRegistrationBase & (
+  | { paymentMode: 'free' }
+  | {
+    paymentMode: 'mock' | 'razorpay';
+    order: { id: string; amount: number; currency: string };
+    prefill: { name: string; email: string; contact: string };
+  }
+);
 export type AccountRole = 'admin' | 'organiser' | 'player' | 'team_owner';
 export interface AuthResponse { token: string; username: string; role: AccountRole }
 export interface PaymentProof {
@@ -25,11 +32,16 @@ export interface PaymentProof {
 export interface Registration {
   id: number; type: 'player' | 'team'; name: string; email: string; phone: string;
   details: Record<string, string | number>; amountInr: number;
-  status: 'created' | 'paid' | 'failed'; orderId: string | null; paymentId: string | null;
+  status: 'created' | 'paid' | 'failed' | 'free'; orderId: string | null; paymentId: string | null;
   createdAt: string; paidAt: string | null;
 }
 export interface Stats { players: number; teams: number; pending: number; failed: number; collectedInr: number }
-export interface Settings { playerFee: number; teamFee: number; registrationOpen: boolean }
+export interface Settings {
+  playerFee: number;
+  teamFee: number;
+  registrationOpen: boolean;
+  paymentMode: 'free' | 'mock' | 'razorpay';
+}
 export interface Organiser { id: number; username: string; createdAt: string }
 
 @Injectable({ providedIn: 'root' })

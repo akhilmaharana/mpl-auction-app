@@ -16,13 +16,15 @@ import { openCheckout } from '../core/razorpay';
         @if (!c.registrationOpen) {
           <div class="alert info">Registrations are currently closed.</div>
         } @else {
-          @if (c.mockPayments) {
+          @if (c.paymentMode === 'free') {
+            <div class="alert info">Registration is free right now. No payment is required.</div>
+          } @else if (c.mockPayments) {
             <div class="alert info">Test mode: Razorpay keys are not configured, so payments are simulated.</div>
           }
 
           <div class="tabs" role="tablist">
-            <button type="button" role="tab" [attr.aria-selected]="type() === 'player'" (click)="type.set('player')">Player · ₹{{ c.fees.player }}</button>
-            <button type="button" role="tab" [attr.aria-selected]="type() === 'team'" (click)="type.set('team')">Team · ₹{{ c.fees.team }}</button>
+            <button type="button" role="tab" [attr.aria-selected]="type() === 'player'" (click)="type.set('player')">{{ c.paymentMode === 'free' ? 'Player · Free' : 'Player · ₹' + c.fees.player }}</button>
+            <button type="button" role="tab" [attr.aria-selected]="type() === 'team'" (click)="type.set('team')">{{ c.paymentMode === 'free' ? 'Team · Free' : 'Team · ₹' + c.fees.team }}</button>
           </div>
 
           <form class="card" [formGroup]="form" (ngSubmit)="submit()" novalidate>
@@ -117,7 +119,7 @@ import { openCheckout } from '../core/razorpay';
             }
 
             <button class="btn" type="submit" [disabled]="busy()">
-              {{ busy() ? 'Please wait…' : 'Pay ₹' + fee() + ' and register' }}
+              {{ busy() ? 'Please wait…' : c.paymentMode === 'free' ? 'Complete free registration' : 'Pay ₹' + fee() + ' and register' }}
             </button>
           </form>
         }
@@ -191,20 +193,32 @@ export class Register {
     this.error.set('');
     this.form.markAllAsTouched();
     if (this.form.invalid) return;
-    const cfg = this.cfg()!;
+    const cfg = this.cfg();
+    if (!cfg) {
+      this.fail('Registration settings are still loading. Please try again.');
+      return;
+    }
     this.busy.set(true);
     const body = { type: this.type(), ...this.form.getRawValue() };
 
     this.api.register(body).subscribe({
       next: async (created) => {
         this.auth.establishSession({ token: created.token, username: created.username, role: created.role });
+        if (created.paymentMode === 'free') {
+          this.router.navigate(['/success', created.registrationId]);
+          return;
+        }
         try {
           let proof;
-          if (cfg.mockPayments) {
+          if (created.paymentMode === 'mock') {
             proof = await new Promise<any>((res, rej) => this.api.mockPay(created.order.id).subscribe({ next: res, error: rej }));
           } else {
+            if (!cfg.razorpayKeyId) {
+              this.fail('Payment is not configured. Please contact the organisers.');
+              return;
+            }
             proof = await openCheckout({
-              keyId: cfg.razorpayKeyId!,
+              keyId: cfg.razorpayKeyId,
               orderId: created.order.id,
               amountPaise: created.order.amount,
               prefill: created.prefill,

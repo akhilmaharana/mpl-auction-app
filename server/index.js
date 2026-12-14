@@ -17,7 +17,7 @@ const {
   findAccountByUsername,
   usernameExists,
   createAccount,
-  findPaidRegistration,
+  findCompletedRegistration,
   createRegistration,
   getRegistrationById,
   getRegistrationByOrderId,
@@ -29,19 +29,26 @@ const {
   listOrganisers,
   getDashboardStats,
   listRegistrations,
-  listPaidRegistrations,
+  listCompletedRegistrations,
 } = require('./db');
 const rzp = require('./razorpay');
 
 const PORT = process.env.PORT || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
+const PAYMENT_MODE = process.env.PAYMENT_MODE || (IS_PROD ? 'razorpay' : (rzp.MOCK ? 'mock' : 'razorpay'));
 let JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
   if (IS_PROD) throw new Error('JWT_SECRET must be set in production');
   JWT_SECRET = crypto.randomBytes(32).toString('hex');
   console.warn('[warn] JWT_SECRET not set; using a random one (admin sessions reset on restart)');
 }
-if (IS_PROD && rzp.MOCK) throw new Error('Razorpay keys must be set in production');
+if (!['free', 'mock', 'razorpay'].includes(PAYMENT_MODE)) {
+  throw new Error('PAYMENT_MODE must be free, mock, or razorpay');
+}
+if (IS_PROD && PAYMENT_MODE === 'mock') throw new Error('Mock payments are not allowed in production');
+if (PAYMENT_MODE === 'razorpay' && rzp.MOCK) {
+  throw new Error('RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET are required when PAYMENT_MODE=razorpay');
+}
 if (IS_PROD && !process.env.MONGODB_URI) throw new Error('MONGODB_URI must be set in production');
 
 const app = express();
@@ -91,12 +98,13 @@ async function markPaid(orderId, paymentId, signature, amountPaise) {
 // ---------- Public API ----------
 app.get('/api/config', async (_req, res) => {
   res.json({
-    razorpayKeyId: rzp.KEY_ID || null,
-    mockPayments: rzp.MOCK,
+    paymentMode: PAYMENT_MODE,
+    razorpayKeyId: PAYMENT_MODE === 'razorpay' ? rzp.KEY_ID : null,
+    mockPayments: PAYMENT_MODE === 'mock',
     registrationOpen: await getSetting('registration_open') === '1',
     fees: {
-      player: Number(await getSetting('player_fee_inr')),
-      team: Number(await getSetting('team_fee_inr')),
+      player: PAYMENT_MODE === 'free' ? 0 : Number(await getSetting('player_fee_inr')),
+      team: PAYMENT_MODE === 'free' ? 0 : Number(await getSetting('team_fee_inr')),
     },
   });
 });
@@ -144,7 +152,7 @@ function validateRegistration(body) {
 app.post('/api/registrations', regLimiter, async (req, res) => {
   let userId = null;
   let registrationId = null;
-  let orderCreated = false;
+  let registrationFinalized = false;
   try {
     if (await getSetting('registration_open') !== '1') return res.status(403).json({ error: 'Registrations are closed' });
     const { value, error } = validateRegistration(req.body || {});
@@ -160,11 +168,13 @@ app.post('/api/registrations', regLimiter, async (req, res) => {
     }
     const accountRole = value.type === 'player' ? 'player' : 'team_owner';
 
-    // Prevent duplicate PAID registration with the same phone+type.
-    const dup = await findPaidRegistration(value.phone, value.type);
-    if (dup) return res.status(409).json({ error: 'This mobile number is already registered and paid.' });
+    // Prevent duplicate completed registration with the same phone and type.
+    const dup = await findCompletedRegistration(value.phone, value.type);
+    if (dup) return res.status(409).json({ error: 'This mobile number is already registered.' });
 
-    const feeInr = Number(await getSetting(value.type === 'player' ? 'player_fee_inr' : 'team_fee_inr'));
+    const feeInr = PAYMENT_MODE === 'free'
+      ? 0
+      : Number(await getSetting(value.type === 'player' ? 'player_fee_inr' : 'team_fee_inr'));
     const amountPaise = Math.round(feeInr * 100);
     if (await usernameExists(username)) return res.status(409).json({ error: 'That username is already in use' });
     userId = await createAccount({ username, passwordHash: hashPassword(password), role: accountRole });
@@ -175,29 +185,42 @@ app.post('/api/registrations', regLimiter, async (req, res) => {
       phone: value.phone,
       details: value.details,
       amount_paise: amountPaise,
+      status: PAYMENT_MODE === 'free' ? 'free' : 'created',
       user_id: userId,
     });
+
+    const token = jwt.sign({ sub: userId, username, role: accountRole }, JWT_SECRET, { expiresIn: '8h' });
+    if (PAYMENT_MODE === 'free') {
+      registrationFinalized = true;
+      return res.status(201).json({
+        registrationId,
+        username,
+        role: accountRole,
+        token,
+        paymentMode: 'free',
+      });
+    }
 
     const order = await rzp.createOrder({
       amountPaise,
       receipt: `mpl_${registrationId}`,
       notes: { registration_id: String(registrationId), type: value.type },
     });
-    orderCreated = true;
     await setRegistrationOrder(registrationId, order.id);
-    const token = jwt.sign({ sub: userId, username, role: accountRole }, JWT_SECRET, { expiresIn: '8h' });
+    registrationFinalized = true;
 
     res.status(201).json({
       registrationId,
       username,
       role: accountRole,
       token,
+      paymentMode: PAYMENT_MODE,
       order: { id: order.id, amount: order.amount, currency: order.currency },
       prefill: { name: value.name, email: value.email, contact: value.phone },
     });
   } catch (e) {
     console.error('[registrations]', e);
-    if (userId && !orderCreated) {
+    if (userId && !registrationFinalized) {
       try {
         await cleanupIncompleteSignup(registrationId, userId);
       } catch (cleanupError) {
@@ -205,11 +228,12 @@ app.post('/api/registrations', regLimiter, async (req, res) => {
       }
     }
     if (e.errcode === 2067 || e.code === 11000) return res.status(409).json({ error: 'That username is already in use' });
-    res.status(500).json({ error: 'Could not start payment. Please try again.' });
+    res.status(500).json({ error: 'Could not complete registration. Please try again.' });
   }
 });
 
 app.post('/api/payments/verify', regLimiter, async (req, res) => {
+  if (PAYMENT_MODE === 'free') return res.status(403).json({ error: 'Payments are not enabled' });
   const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
   if (![razorpay_order_id, razorpay_payment_id, razorpay_signature].every((v) => typeof v === 'string' && v)) {
     return res.status(400).json({ error: 'Missing payment fields' });
@@ -222,8 +246,8 @@ app.post('/api/payments/verify', regLimiter, async (req, res) => {
   res.json({ ok: true, registrationId: reg.id, type: reg.type, name: reg.name, status: reg.status });
 });
 
-// Dev-only: lets the UI simulate a payment when no Razorpay keys are configured.
-if (rzp.MOCK) {
+// Local-only: lets developers test the checkout flow without Razorpay keys.
+if (PAYMENT_MODE === 'mock' && !IS_PROD) {
   app.post('/api/dev/mock-pay', (req, res) => {
     const { orderId } = req.body || {};
     const paymentId = 'pay_mock_' + crypto.randomBytes(6).toString('hex');
@@ -331,15 +355,15 @@ app.get('/api/admin/registrations', requireManager, async (req, res) => {
 });
 
 app.get('/api/admin/registrations.csv', requireManager, async (_req, res) => {
-  const rows = (await listPaidRegistrations()).map(rowToApi);
+  const rows = (await listCompletedRegistrations()).map(rowToApi);
   const esc = (v) => {
     let s = v == null ? '' : String(v);
     if (/^[=+\-@]/.test(s)) s = "'" + s; // neutralise spreadsheet formula injection
     return `"${s.replace(/"/g, '""')}"`;
   };
-  const head = ['ID', 'Type', 'Name', 'Email', 'Phone', 'Details', 'Amount INR', 'Payment ID', 'Paid at'];
+  const head = ['ID', 'Type', 'Name', 'Email', 'Phone', 'Details', 'Status', 'Amount INR', 'Payment ID', 'Registered at'];
   const lines = [head.map(esc).join(',')].concat(rows.map((r) =>
-    [r.id, r.type, r.name, r.email, r.phone, JSON.stringify(r.details), r.amountInr, r.paymentId, r.paidAt].map(esc).join(',')));
+    [r.id, r.type, r.name, r.email, r.phone, JSON.stringify(r.details), r.status, r.amountInr, r.paymentId, r.paidAt || r.createdAt].map(esc).join(',')));
   res.set('Content-Type', 'text/csv; charset=utf-8');
   res.set('Content-Disposition', 'attachment; filename="mpl-registrations.csv"');
   res.send(lines.join('\n'));
@@ -350,6 +374,7 @@ app.get('/api/admin/settings', requireManager, async (_req, res) => {
     playerFee: Number(await getSetting('player_fee_inr')),
     teamFee: Number(await getSetting('team_fee_inr')),
     registrationOpen: await getSetting('registration_open') === '1',
+    paymentMode: PAYMENT_MODE,
   });
 });
 
@@ -376,7 +401,7 @@ if (require('node:fs').existsSync(dist)) {
 if (require.main === module) {
   connectDatabase()
     .then(seedAdmin)
-    .then(() => app.listen(PORT, () => console.log(`MPL server on :${PORT}  (Razorpay: ${rzp.MOCK ? 'MOCK mode' : 'configured keys'})`)))
+    .then(() => app.listen(PORT, () => console.log(`MPL server on :${PORT}  (payments: ${PAYMENT_MODE})`)))
     .catch((error) => {
       console.error('[startup] Could not initialize database', error);
       process.exitCode = 1;
