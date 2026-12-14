@@ -1,4 +1,4 @@
-# MPL Auction: registration, Razorpay payments, admin
+# MPL Auction App
 
 Angular 22 frontend + Node.js (Express) backend + SQLite. Phase 1: player and team registration with
 paid checkout, admin login, admin dashboard. The live bidding screen is phase 2.
