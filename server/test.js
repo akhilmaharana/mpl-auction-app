@@ -1,5 +1,6 @@
 // End-to-end API test in MOCK payment mode. Run: npm test
 process.env.DB_FILE = ':memory:';
+process.env.MONGODB_URI = '';
 process.env.ADMIN_USERNAME = 'admin';
 process.env.ADMIN_PASSWORD = 'test-pass-123';
 process.env.RAZORPAY_KEY_ID = '';
@@ -8,9 +9,12 @@ process.env.RAZORPAY_WEBHOOK_SECRET = 'whsec_test';
 
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const { connectDatabase, closeDatabase, seedAdmin } = require('./db');
 const app = require('./index');
 
 (async () => {
+  await connectDatabase();
+  await seedAdmin();
   const server = app.listen(0);
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (method, url, body, token, raw) => {
@@ -148,5 +152,10 @@ const app = require('./index');
   assert.equal(r.status, 403);
 
   server.close();
+  await closeDatabase();
   console.log('All API tests passed');
-})().catch((e) => { console.error(e); process.exit(1); });
+})().catch(async (e) => {
+  console.error(e);
+  try { await closeDatabase(); } catch {}
+  process.exit(1);
+});

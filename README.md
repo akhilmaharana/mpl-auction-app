@@ -18,6 +18,7 @@ npm start                   # http://localhost:4200  (proxies /api to :3000)
 ```
 With no Razorpay keys the app runs in **simulated payment mode** (a banner shows on the form), so you can
 click through the whole flow. Admin: `/admin/login` with the username and password from `.env`.
+When `MONGODB_URI` is blank, local development uses SQLite at `server/mpl.db`.
 
 ## Roles and accounts
 - Player and team-owner accounts are created as part of the public registration form. Their dashboard at `/account` shows only their own registration and payment status.
@@ -35,16 +36,21 @@ click through the whole flow. Admin: `/admin/login` with the username and passwo
    Dashboard > Webhooks > add `https://YOUR-DOMAIN/api/webhooks/razorpay`, events `payment.captured`,
    `order.paid`, `payment.failed`, set a secret and put it in `RAZORPAY_WEBHOOK_SECRET`.
 5. Complete KYC, generate **Live** keys, swap them in, and set `NODE_ENV=production`.
-   In production the server refuses to start without Razorpay keys and `JWT_SECRET`.
+   In production the server refuses to start without Razorpay keys, `JWT_SECRET`, and `MONGODB_URI`.
+
+## Free deployment with Render and MongoDB Atlas
+1. Create a free MongoDB Atlas cluster and database user. Allow connections from Render in Atlas Network Access, then copy the connection string.
+2. Deploy `server` as a Render Web Service (`Root Directory: server`, `Build Command: npm install`, `Start Command: npm start`, Node 22.13 or newer).
+3. Set `NODE_ENV=production`, `MONGODB_URI`, `MONGODB_DB_NAME=mpl_auction`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `JWT_SECRET`, `RAZORPAY_KEY_ID`, and `RAZORPAY_KEY_SECRET` in Render's environment settings. Do not commit the Atlas URI or secrets.
+4. The Render free service can sleep while idle; the Atlas database stores application records separately. Existing SQLite records are not automatically copied to Atlas.
+5. Point the Vercel frontend's `/api` requests to the Render service URL (for example with a Vercel rewrite). The Angular development proxy does not apply to deployed sites.
 
 ## Production build
 ```bash
 cd client && npm run build      # outputs client/dist/mpl-client/browser
 cd ../server && NODE_ENV=production npm start   # also serves the built frontend
 ```
-One process serves both the site and the API. Host it anywhere that runs Node and keeps a disk
-(Render/Railway with a persistent disk, a VPS, or AWS EC2). The SQLite file is `server/mpl.db`; back it up.
-For a host without persistent disk, move to Postgres/RDS (only `db.js` and the SQL in `index.js` change).
+One process serves both the site and the API. Production uses MongoDB Atlas for persistent records; local development can continue to use SQLite.
 
 ## How the payment flow is secured
 - The fee is set on the server. The browser cannot choose the amount.

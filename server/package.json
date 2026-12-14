@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "test": "node --no-warnings test.js",
     "start": "node index.js"
@@ -17,6 +20,7 @@
     "express-rate-limit": "^8.7.6",
     "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
+    "mongodb": "^7.10.0",
     "razorpay": "^2.9.8"
   }
 }

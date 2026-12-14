@@ -6,7 +6,31 @@ const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 const crypto = require('node:crypto');
 
-const { db, hashPassword, verifyPassword, getSetting, setSetting, seedAdmin } = require('./db');
+const {
+  connectDatabase,
+  closeDatabase,
+  hashPassword,
+  verifyPassword,
+  getSetting,
+  setSetting,
+  seedAdmin,
+  findAccountByUsername,
+  usernameExists,
+  createAccount,
+  findPaidRegistration,
+  createRegistration,
+  getRegistrationById,
+  getRegistrationByOrderId,
+  setRegistrationOrder,
+  cleanupIncompleteSignup,
+  markPaymentFailed,
+  markRegistrationPaid,
+  listAccountRegistrations,
+  listOrganisers,
+  getDashboardStats,
+  listRegistrations,
+  listPaidRegistrations,
+} = require('./db');
 const rzp = require('./razorpay');
 
 const PORT = process.env.PORT || 3000;
@@ -18,8 +42,7 @@ if (!JWT_SECRET) {
   console.warn('[warn] JWT_SECRET not set; using a random one (admin sessions reset on restart)');
 }
 if (IS_PROD && rzp.MOCK) throw new Error('Razorpay keys must be set in production');
-
-seedAdmin();
+if (IS_PROD && !process.env.MONGODB_URI) throw new Error('MONGODB_URI must be set in production');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -41,7 +64,7 @@ app.use(helmet({
 app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true }));
 
 // ---------- Razorpay webhook (needs the RAW body, so it is registered before express.json) ----------
-app.post('/api/webhooks/razorpay', express.raw({ type: '*/*', limit: '1mb' }), (req, res) => {
+app.post('/api/webhooks/razorpay', express.raw({ type: '*/*', limit: '1mb' }), async (req, res) => {
   const signature = req.get('X-Razorpay-Signature');
   if (!rzp.verifyWebhookSignature(req.body, signature)) return res.status(400).send('invalid signature');
   let event;
@@ -50,10 +73,9 @@ app.post('/api/webhooks/razorpay', express.raw({ type: '*/*', limit: '1mb' }), (
   const payment = event?.payload?.payment?.entity;
   if (payment?.order_id) {
     if (event.event === 'payment.captured' || event.event === 'order.paid') {
-      markPaid(payment.order_id, payment.id, null, payment.amount);
+      await markPaid(payment.order_id, payment.id, null, payment.amount);
     } else if (event.event === 'payment.failed') {
-      db.prepare("UPDATE registrations SET status='failed' WHERE razorpay_order_id=? AND status='created'")
-        .run(payment.order_id);
+      await markPaymentFailed(payment.order_id);
     }
   }
   res.json({ ok: true });
@@ -62,30 +84,19 @@ app.post('/api/webhooks/razorpay', express.raw({ type: '*/*', limit: '1mb' }), (
 app.use(express.json({ limit: '50kb' }));
 
 // Idempotent: safe to call from both the checkout verify and the webhook.
-function markPaid(orderId, paymentId, signature, amountPaise) {
-  const reg = db.prepare('SELECT * FROM registrations WHERE razorpay_order_id = ?').get(orderId);
-  if (!reg) return null;
-  if (amountPaise != null && Number(amountPaise) !== reg.amount_paise) {
-    console.error(`[payments] amount mismatch for ${orderId}: expected ${reg.amount_paise}, got ${amountPaise}`);
-    return null;
-  }
-  if (reg.status !== 'paid') {
-    db.prepare(`UPDATE registrations
-                SET status='paid', razorpay_payment_id=?, razorpay_signature=COALESCE(?, razorpay_signature), paid_at=datetime('now')
-                WHERE id=?`).run(paymentId, signature, reg.id);
-  }
-  return db.prepare('SELECT * FROM registrations WHERE id = ?').get(reg.id);
+async function markPaid(orderId, paymentId, signature, amountPaise) {
+  return markRegistrationPaid(orderId, paymentId, signature, amountPaise);
 }
 
 // ---------- Public API ----------
-app.get('/api/config', (_req, res) => {
+app.get('/api/config', async (_req, res) => {
   res.json({
     razorpayKeyId: rzp.KEY_ID || null,
     mockPayments: rzp.MOCK,
-    registrationOpen: getSetting('registration_open') === '1',
+    registrationOpen: await getSetting('registration_open') === '1',
     fees: {
-      player: Number(getSetting('player_fee_inr')),
-      team: Number(getSetting('team_fee_inr')),
+      player: Number(await getSetting('player_fee_inr')),
+      team: Number(await getSetting('team_fee_inr')),
     },
   });
 });
@@ -135,7 +146,7 @@ app.post('/api/registrations', regLimiter, async (req, res) => {
   let registrationId = null;
   let orderCreated = false;
   try {
-    if (getSetting('registration_open') !== '1') return res.status(403).json({ error: 'Registrations are closed' });
+    if (await getSetting('registration_open') !== '1') return res.status(403).json({ error: 'Registrations are closed' });
     const { value, error } = validateRegistration(req.body || {});
     if (error) return res.status(400).json({ error });
 
@@ -150,36 +161,22 @@ app.post('/api/registrations', regLimiter, async (req, res) => {
     const accountRole = value.type === 'player' ? 'player' : 'team_owner';
 
     // Prevent duplicate PAID registration with the same phone+type.
-    const dup = db.prepare("SELECT id FROM registrations WHERE phone=? AND type=? AND status='paid'")
-      .get(value.phone, value.type);
+    const dup = await findPaidRegistration(value.phone, value.type);
     if (dup) return res.status(409).json({ error: 'This mobile number is already registered and paid.' });
 
-    const feeInr = Number(getSetting(value.type === 'player' ? 'player_fee_inr' : 'team_fee_inr'));
+    const feeInr = Number(await getSetting(value.type === 'player' ? 'player_fee_inr' : 'team_fee_inr'));
     const amountPaise = Math.round(feeInr * 100);
-    db.exec('BEGIN IMMEDIATE');
-    let registrationTransactionOpen = true;
-    let info;
-    try {
-      const usernameInUse = db.prepare('SELECT 1 FROM users WHERE username=? COLLATE NOCASE').get(username)
-        || db.prepare('SELECT 1 FROM admins WHERE username=? COLLATE NOCASE').get(username);
-      if (usernameInUse) {
-        db.exec('ROLLBACK');
-        registrationTransactionOpen = false;
-        return res.status(409).json({ error: 'That username is already in use' });
-      }
-      const user = db.prepare('INSERT INTO users(username,password_hash,role) VALUES(?,?,?)')
-        .run(username, hashPassword(password), accountRole);
-      userId = Number(user.lastInsertRowid);
-      info = db.prepare(`INSERT INTO registrations(type,name,email,phone,details,amount_paise,user_id)
-                         VALUES(?,?,?,?,?,?,?)`)
-        .run(value.type, value.name, value.email, value.phone, JSON.stringify(value.details), amountPaise, userId);
-      registrationId = Number(info.lastInsertRowid);
-      db.exec('COMMIT');
-      registrationTransactionOpen = false;
-    } catch (e) {
-      if (registrationTransactionOpen) db.exec('ROLLBACK');
-      throw e;
-    }
+    if (await usernameExists(username)) return res.status(409).json({ error: 'That username is already in use' });
+    userId = await createAccount({ username, passwordHash: hashPassword(password), role: accountRole });
+    registrationId = await createRegistration({
+      type: value.type,
+      name: value.name,
+      email: value.email,
+      phone: value.phone,
+      details: value.details,
+      amount_paise: amountPaise,
+      user_id: userId,
+    });
 
     const order = await rzp.createOrder({
       amountPaise,
@@ -187,7 +184,7 @@ app.post('/api/registrations', regLimiter, async (req, res) => {
       notes: { registration_id: String(registrationId), type: value.type },
     });
     orderCreated = true;
-    db.prepare('UPDATE registrations SET razorpay_order_id=? WHERE id=?').run(order.id, registrationId);
+    await setRegistrationOrder(registrationId, order.id);
     const token = jwt.sign({ sub: userId, username, role: accountRole }, JWT_SECRET, { expiresIn: '8h' });
 
     res.status(201).json({
@@ -200,29 +197,19 @@ app.post('/api/registrations', regLimiter, async (req, res) => {
     });
   } catch (e) {
     console.error('[registrations]', e);
-    if (registrationId && userId && !orderCreated) {
-      db.exec('BEGIN IMMEDIATE');
-      let cleanupTransactionOpen = true;
+    if (userId && !orderCreated) {
       try {
-        db.prepare('DELETE FROM registrations WHERE id=? AND user_id=?').run(registrationId, userId);
-        db.prepare('DELETE FROM users WHERE id=?').run(userId);
-        db.exec('COMMIT');
-        cleanupTransactionOpen = false;
+        await cleanupIncompleteSignup(registrationId, userId);
       } catch (cleanupError) {
-        if (cleanupTransactionOpen) {
-          try { db.exec('ROLLBACK'); } catch (rollbackError) {
-            console.error('[registrations] failed to roll back cleanup transaction', rollbackError);
-          }
-        }
         console.error('[registrations] failed to clean up incomplete signup', cleanupError);
       }
     }
-    if (e.errcode === 2067) return res.status(409).json({ error: 'That username is already in use' });
+    if (e.errcode === 2067 || e.code === 11000) return res.status(409).json({ error: 'That username is already in use' });
     res.status(500).json({ error: 'Could not start payment. Please try again.' });
   }
 });
 
-app.post('/api/payments/verify', regLimiter, (req, res) => {
+app.post('/api/payments/verify', regLimiter, async (req, res) => {
   const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
   if (![razorpay_order_id, razorpay_payment_id, razorpay_signature].every((v) => typeof v === 'string' && v)) {
     return res.status(400).json({ error: 'Missing payment fields' });
@@ -230,7 +217,7 @@ app.post('/api/payments/verify', regLimiter, (req, res) => {
   if (!rzp.verifyCheckoutSignature(razorpay_order_id, razorpay_payment_id, razorpay_signature)) {
     return res.status(400).json({ error: 'Payment verification failed' });
   }
-  const reg = markPaid(razorpay_order_id, razorpay_payment_id, razorpay_signature, null);
+  const reg = await markPaid(razorpay_order_id, razorpay_payment_id, razorpay_signature, null);
   if (!reg) return res.status(404).json({ error: 'Registration not found' });
   res.json({ ok: true, registrationId: reg.id, type: reg.type, name: reg.name, status: reg.status });
 });
@@ -251,21 +238,22 @@ if (rzp.MOCK) {
 // ---------- Admin API ----------
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false });
 
-app.post('/api/admin/login', loginLimiter, (req, res) => {
+app.post('/api/admin/login', loginLimiter, async (req, res) => {
   const { username, password } = req.body || {};
-  const admin = typeof username === 'string' && db.prepare('SELECT * FROM admins WHERE username=?').get(username);
+  const account = typeof username === 'string' ? await findAccountByUsername(username) : null;
+  const admin = account?.role === 'admin' ? account : null;
   const ok = admin ? verifyPassword(String(password || ''), admin.password_hash) : false;
   if (!admin || !ok) return res.status(401).json({ error: 'Invalid username or password' });
   const token = jwt.sign({ sub: admin.id, username: admin.username, role: 'admin' }, JWT_SECRET, { expiresIn: '8h' });
   res.json({ token, username: admin.username, role: 'admin' });
 });
 
-app.post('/api/auth/login', loginLimiter, (req, res) => {
+app.post('/api/auth/login', loginLimiter, async (req, res) => {
   const { username, password } = req.body || {};
   const account = typeof username === 'string'
-    ? db.prepare('SELECT * FROM users WHERE username=? COLLATE NOCASE').get(username.trim())
+    ? await findAccountByUsername(username.trim())
     : null;
-  const ok = account?.active && verifyPassword(String(password || ''), account.password_hash);
+  const ok = account && account.role !== 'admin' && account.active && verifyPassword(String(password || ''), account.password_hash);
   if (!ok) return res.status(401).json({ error: 'Invalid username or password' });
   const token = jwt.sign({ sub: account.id, username: account.username, role: account.role }, JWT_SECRET, { expiresIn: '8h' });
   res.json({ token, username: account.username, role: account.role });
@@ -292,23 +280,23 @@ const requireManager = requireRoles('admin', 'organiser');
 
 const rowToApi = (r) => ({
   id: r.id, type: r.type, name: r.name, email: r.email, phone: r.phone,
-  details: JSON.parse(r.details), amountInr: r.amount_paise / 100, status: r.status,
-  orderId: r.razorpay_order_id, paymentId: r.razorpay_payment_id,
+  details: typeof r.details === 'string' ? JSON.parse(r.details) : r.details,
+  amountInr: r.amount_paise / 100, status: r.status,
+  orderId: r.razorpay_order_id || null, paymentId: r.razorpay_payment_id || null,
   createdAt: r.created_at, paidAt: r.paid_at,
 });
 
-app.get('/api/account/registrations', requireRoles('player', 'team_owner'), (req, res) => {
-  const rows = db.prepare('SELECT * FROM registrations WHERE user_id=? ORDER BY id DESC')
-    .all(Number(req.auth.sub));
+app.get('/api/account/registrations', requireRoles('player', 'team_owner'), async (req, res) => {
+  const rows = await listAccountRegistrations(Number(req.auth.sub));
   res.json(rows.map(rowToApi));
 });
 
-app.get('/api/admin/organisers', requireAdmin, (_req, res) => {
-  const rows = db.prepare("SELECT id, username, created_at AS createdAt FROM users WHERE role='organiser' ORDER BY id DESC").all();
+app.get('/api/admin/organisers', requireAdmin, async (_req, res) => {
+  const rows = await listOrganisers();
   res.json(rows);
 });
 
-app.post('/api/admin/organisers', requireAdmin, (req, res) => {
+app.post('/api/admin/organisers', requireAdmin, async (req, res) => {
   const username = str(req.body?.username, 32);
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
   if (!/^[A-Za-z0-9._-]{3,32}$/.test(username)) {
@@ -317,46 +305,33 @@ app.post('/api/admin/organisers', requireAdmin, (req, res) => {
   if (password.length < 8 || password.length > 128) {
     return res.status(400).json({ error: 'Password must be between 8 and 128 characters' });
   }
-  if (db.prepare('SELECT 1 FROM users WHERE username=? COLLATE NOCASE').get(username)
-    || db.prepare('SELECT 1 FROM admins WHERE username=? COLLATE NOCASE').get(username)) {
+  if (await usernameExists(username)) {
     return res.status(409).json({ error: 'That username is already in use' });
   }
   try {
-    db.prepare("INSERT INTO users(username,password_hash,role) VALUES(?,?,'organiser')")
-      .run(username, hashPassword(password));
+    await createAccount({ username, passwordHash: hashPassword(password), role: 'organiser' });
     res.status(201).json({ ok: true, username });
   } catch (e) {
-    if (e.errcode === 2067) return res.status(409).json({ error: 'That username is already in use' });
+    if (e.errcode === 2067 || e.code === 11000) return res.status(409).json({ error: 'That username is already in use' });
     throw e;
   }
 });
 
-app.get('/api/admin/stats', requireManager, (_req, res) => {
-  const q = (sql) => db.prepare(sql).get();
-  res.json({
-    players: q("SELECT COUNT(*) c FROM registrations WHERE type='player' AND status='paid'").c,
-    teams: q("SELECT COUNT(*) c FROM registrations WHERE type='team' AND status='paid'").c,
-    pending: q("SELECT COUNT(*) c FROM registrations WHERE status='created'").c,
-    failed: q("SELECT COUNT(*) c FROM registrations WHERE status='failed'").c,
-    collectedInr: (q("SELECT COALESCE(SUM(amount_paise),0) s FROM registrations WHERE status='paid'").s) / 100,
+app.get('/api/admin/stats', requireManager, async (_req, res) => {
+  res.json(await getDashboardStats());
+});
+
+app.get('/api/admin/registrations', requireManager, async (req, res) => {
+  const rows = await listRegistrations({
+    type: req.query.type,
+    status: req.query.status,
+    q: req.query.q,
   });
+  res.json(rows.map(rowToApi));
 });
 
-app.get('/api/admin/registrations', requireManager, (req, res) => {
-  const where = [], params = [];
-  if (['player', 'team'].includes(req.query.type)) { where.push('type=?'); params.push(req.query.type); }
-  if (['created', 'paid', 'failed'].includes(req.query.status)) { where.push('status=?'); params.push(req.query.status); }
-  if (req.query.q) {
-    where.push('(name LIKE ? OR email LIKE ? OR phone LIKE ?)');
-    const like = `%${String(req.query.q).slice(0, 50)}%`;
-    params.push(like, like, like);
-  }
-  const sql = `SELECT * FROM registrations ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT 1000`;
-  res.json(db.prepare(sql).all(...params).map(rowToApi));
-});
-
-app.get('/api/admin/registrations.csv', requireManager, (_req, res) => {
-  const rows = db.prepare("SELECT * FROM registrations WHERE status='paid' ORDER BY id").all().map(rowToApi);
+app.get('/api/admin/registrations.csv', requireManager, async (_req, res) => {
+  const rows = (await listPaidRegistrations()).map(rowToApi);
   const esc = (v) => {
     let s = v == null ? '' : String(v);
     if (/^[=+\-@]/.test(s)) s = "'" + s; // neutralise spreadsheet formula injection
@@ -370,21 +345,23 @@ app.get('/api/admin/registrations.csv', requireManager, (_req, res) => {
   res.send(lines.join('\n'));
 });
 
-app.get('/api/admin/settings', requireManager, (_req, res) => {
+app.get('/api/admin/settings', requireManager, async (_req, res) => {
   res.json({
-    playerFee: Number(getSetting('player_fee_inr')),
-    teamFee: Number(getSetting('team_fee_inr')),
-    registrationOpen: getSetting('registration_open') === '1',
+    playerFee: Number(await getSetting('player_fee_inr')),
+    teamFee: Number(await getSetting('team_fee_inr')),
+    registrationOpen: await getSetting('registration_open') === '1',
   });
 });
 
-app.put('/api/admin/settings', requireManager, (req, res) => {
+app.put('/api/admin/settings', requireManager, async (req, res) => {
   const { playerFee, teamFee, registrationOpen } = req.body || {};
   const validFee = (n) => Number.isInteger(n) && n >= 1 && n <= 100000;
   if (!validFee(playerFee) || !validFee(teamFee)) return res.status(400).json({ error: 'Fees must be whole rupees between 1 and 100000' });
-  setSetting('player_fee_inr', playerFee);
-  setSetting('team_fee_inr', teamFee);
-  setSetting('registration_open', registrationOpen ? '1' : '0');
+  await Promise.all([
+    setSetting('player_fee_inr', playerFee),
+    setSetting('team_fee_inr', teamFee),
+    setSetting('registration_open', registrationOpen ? '1' : '0'),
+  ]);
   res.json({ ok: true });
 });
 
@@ -397,6 +374,12 @@ if (require('node:fs').existsSync(dist)) {
 }
 
 if (require.main === module) {
-  app.listen(PORT, () => console.log(`MPL server on :${PORT}  (Razorpay: ${rzp.MOCK ? 'MOCK mode' : 'live keys'})`));
+  connectDatabase()
+    .then(seedAdmin)
+    .then(() => app.listen(PORT, () => console.log(`MPL server on :${PORT}  (Razorpay: ${rzp.MOCK ? 'MOCK mode' : 'configured keys'})`)))
+    .catch((error) => {
+      console.error('[startup] Could not initialize database', error);
+      process.exitCode = 1;
+    });
 }
 module.exports = app;
