@@ -52,4 +52,6 @@ dd { margin: 3px 0 0; overflow-wrap: anywhere; }
 @media (max-width: 600px) {
   .registration-heading { flex-direction: column; }
   dl { grid-template-columns: 1fr; }
+  .registration { padding: 16px; }
+  .registration-heading { gap: 8px; margin-bottom: 14px; }
 }

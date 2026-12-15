@@ -38,3 +38,11 @@
   color: var(--muted);
   font-size: .9rem;
 }
+
+@media (max-width: 520px) {
+  .wrap { padding-top: 22px; padding-bottom: 24px; }
+  .tabs { gap: 6px; }
+  .tabs button { padding: 9px 6px; font-size: .9rem; }
+  .account-note { line-height: 1.45; }
+  form .btn { width: 100%; }
+}

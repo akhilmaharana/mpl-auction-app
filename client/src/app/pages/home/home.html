@@ -7,7 +7,10 @@
         }
       }
       <p class="eyebrow">MPL <span aria-hidden="true">&bull;</span> Season 3</p>
-      <h1>MPL Player Auction</h1>
+      <h1 aria-label="MPL Players Auction">
+        <span class="hero-title-line"><span>MPL</span><span>Players</span></span>
+        <span class="title-accent">Auction</span>
+      </h1>
       <p class="lead">Your next big innings starts here. Join the player pool or register your franchise and build a squad to remember.</p>
       @if (cfg(); as c) {
         @if (c.registrationOpen) {
@@ -26,12 +29,8 @@
       }
     </div>
 
-    <div class="hero-art" aria-hidden="true">
-      <div class="art-orbit orbit-outer"></div>
-      <div class="art-orbit orbit-inner"></div>
-      <div class="art-ball"><span>MPL</span></div>
-      <div class="art-season"><span>SEASON</span><strong>03</strong></div>
-      <div class="art-caption"><span class="caption-line"></span> THE ROAD TO AUCTION DAY</div>
+    <div class="hero-art">
+      <img class="hero-logo" src="/images/mpl-cricket-league-logo.png" alt="MPL Cricket League crowned shield emblem">
     </div>
   </div>
 </section>
